@@ -2,17 +2,20 @@ import { Fragment, useState } from 'react';
 import ExercisePicker from './ExercisePicker';
 import { Button, Icon, IconButton, LinkButton, Modal, SupersetBadge } from './ui';
 import { computeGroups, moveItem, toggleLink, uid } from '../lib/utils';
+import { confirmDialog, toast } from '../lib/dialog';
 
 export default function TemplatesView({ templates, exercises, exerciseMap, onSave, onDelete, onStart, onCreateExercise }) {
   const [draft, setDraft] = useState(null);
 
-  const duplicate = (t) =>
+  const duplicate = (t) => {
     onSave({ ...structuredClone(t), id: uid(), name: `${t.name} (kopie)`, createdAt: Date.now() });
+    toast('Schema gedupliceerd');
+  };
 
   return (
     <div className="max-w-xl mx-auto px-4 pt-safe">
-      <header className="pt-2 pb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Schema's</h1>
+      <header className="pt-3 pb-4 flex items-center justify-between">
+        <h1 className="text-[28px] font-bold tracking-tight">Schema's</h1>
         <Button variant="primary" onClick={() => setDraft({ id: uid(), name: '', items: [], createdAt: Date.now(), isNew: true })}>
           <Icon name="plus" /> Nieuw
         </Button>
@@ -24,7 +27,7 @@ export default function TemplatesView({ templates, exercises, exerciseMap, onSav
         {templates.map((t) => {
           const groups = computeGroups(t.items);
           return (
-            <div key={t.id} className="rounded-2xl bg-zinc-900 border border-zinc-800/60 p-4">
+            <div key={t.id} className="anim-rise rounded-3xl bg-zinc-900 ring-1 ring-white/[0.06] p-4">
               <div className="flex items-start gap-2">
                 <h2 className="flex-1 text-lg font-semibold">{t.name}</h2>
                 <IconButton name="copy" label="Dupliceren" onClick={() => duplicate(t)} />
@@ -35,7 +38,7 @@ export default function TemplatesView({ templates, exercises, exerciseMap, onSav
                   const g = groups[i];
                   return (
                     <li key={it.id} className="flex items-center gap-2 text-sm">
-                      <span className={`w-1 h-5 rounded-full ${g ? g.color.bar : 'bg-zinc-700'}`} />
+                      <span className={`w-1 h-5 rounded-full ${g ? g.color.bar : 'bg-white/10'}`} />
                       <span className="flex-1 truncate text-zinc-300">{exerciseMap.get(it.exerciseId)?.name || 'Onbekend'}</span>
                       {g && <span className={`text-[10px] font-bold ${g.color.text}`}>SS {g.letter}</span>}
                       <span className="text-zinc-500 tabular">{it.sets}×</span>
@@ -63,12 +66,13 @@ export default function TemplatesView({ templates, exercises, exerciseMap, onSav
             const { isNew: _isNew, ...clean } = draft;
             onSave({ ...clean, name: clean.name.trim() || 'Naamloos schema' });
             setDraft(null);
+            toast('Schema opgeslagen', 'success');
           }}
           onDelete={
             draft.isNew
               ? null
-              : () => {
-                  if (window.confirm(`Schema “${draft.name}” verwijderen?`)) {
+              : async () => {
+                  if (await confirmDialog({ title: 'Schema verwijderen?', message: `“${draft.name}” wordt verwijderd. Je geschiedenis blijft bewaard.`, confirmLabel: 'Verwijderen', danger: true })) {
                     onDelete(draft.id);
                     setDraft(null);
                   }
@@ -110,23 +114,23 @@ function TemplateEditor({ draft, setDraft, exercises, exerciseMap, onCreateExerc
         value={draft.name}
         onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
         placeholder="Naam, bv. Upperbody & HYROX"
-        className="w-full h-14 px-4 rounded-xl bg-zinc-900 border border-zinc-800 text-lg font-semibold outline-none focus:border-accent"
+        className="w-full h-14 px-4 rounded-2xl bg-white/5 ring-1 ring-white/10 text-lg font-semibold outline-none focus:ring-accent"
       />
 
-      <div className="mt-4 space-y-2">
+      <div className="mt-4 space-y-3">
         {draft.items.map((it, i) => {
           const g = groups[i];
           const ex = exerciseMap.get(it.exerciseId);
           return (
             <Fragment key={it.id}>
-              <div className={`relative rounded-xl bg-zinc-900 p-3 overflow-hidden ${g ? `border ${g.color.border}` : 'border border-zinc-800/60'}`}>
+              <div className={`relative rounded-2xl bg-zinc-900 p-3 overflow-hidden ring-1 ring-inset ${g ? g.color.ring : 'ring-white/[0.06]'}`}>
                 {g && <div className={`absolute left-0 inset-y-0 w-1.5 ${g.color.bar}`} />}
                 <div className="flex items-center gap-2 pl-1">
                   <div className="flex-1 min-w-0">
                     {g && <SupersetBadge group={g} />}
                     <div className="font-medium truncate">{ex?.name || 'Onbekend'}</div>
                   </div>
-                  <div className="flex items-center gap-1 bg-zinc-800 rounded-xl">
+                  <div className="flex items-center gap-1 bg-white/5 rounded-xl">
                     <button type="button" aria-label="Minder sets" className="w-10 h-11 flex items-center justify-center" onClick={() => setItems((items) => items.map((x) => (x.id === it.id ? { ...x, sets: Math.max(1, x.sets - 1) } : x)))}>
                       <Icon name="minus" className="w-4 h-4" />
                     </button>
@@ -149,7 +153,7 @@ function TemplateEditor({ draft, setDraft, exercises, exerciseMap, onCreateExerc
         })}
       </div>
 
-      <Button className="w-full mt-3 !min-h-14 border border-dashed border-zinc-700" onClick={() => setPicker(true)}>
+      <Button className="w-full mt-4 !min-h-14 !rounded-3xl" onClick={() => setPicker(true)}>
         <Icon name="plus" /> Oefeningen toevoegen
       </Button>
       <p className="text-xs text-zinc-500 mt-3">

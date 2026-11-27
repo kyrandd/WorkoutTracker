@@ -49,7 +49,7 @@ export function formatDate(ts, opts = { weekday: 'short', day: 'numeric', month:
 }
 
 export function newSet() {
-  return { id: uid(), weight: '', reps: '', rpe: '', distance: '', time: '', dropset: false, done: false };
+  return { id: uid(), weight: '', reps: '', rpe: '', distance: '', time: '', dropset: false, warmup: false, done: false };
 }
 
 /** Volume (kg) van een set: gewicht × reps. */
@@ -75,6 +75,8 @@ export function normalizeSet(set) {
     distance: num(set.distance),
     time: parseTime(set.time),
     dropset: !!set.dropset,
+    warmup: !!set.warmup,
+    pr: !!set.pr,
   };
 }
 
@@ -91,11 +93,11 @@ export function setToInput(saved) {
 }
 
 export const GROUP_COLORS = [
-  { bar: 'bg-sky-400', text: 'text-sky-300', soft: 'bg-sky-400/10', border: 'border-sky-400/50' },
-  { bar: 'bg-fuchsia-400', text: 'text-fuchsia-300', soft: 'bg-fuchsia-400/10', border: 'border-fuchsia-400/50' },
-  { bar: 'bg-amber-400', text: 'text-amber-300', soft: 'bg-amber-400/10', border: 'border-amber-400/50' },
-  { bar: 'bg-emerald-400', text: 'text-emerald-300', soft: 'bg-emerald-400/10', border: 'border-emerald-400/50' },
-  { bar: 'bg-rose-400', text: 'text-rose-300', soft: 'bg-rose-400/10', border: 'border-rose-400/50' },
+  { bar: 'bg-sky-400', text: 'text-sky-300', soft: 'bg-sky-400/10', border: 'border-sky-400/50', ring: 'ring-sky-400/40' },
+  { bar: 'bg-fuchsia-400', text: 'text-fuchsia-300', soft: 'bg-fuchsia-400/10', border: 'border-fuchsia-400/50', ring: 'ring-fuchsia-400/40' },
+  { bar: 'bg-amber-400', text: 'text-amber-300', soft: 'bg-amber-400/10', border: 'border-amber-400/50', ring: 'ring-amber-400/40' },
+  { bar: 'bg-emerald-400', text: 'text-emerald-300', soft: 'bg-emerald-400/10', border: 'border-emerald-400/50', ring: 'ring-emerald-400/40' },
+  { bar: 'bg-rose-400', text: 'text-rose-300', soft: 'bg-rose-400/10', border: 'border-rose-400/50', ring: 'ring-rose-400/40' },
 ];
 
 /**
@@ -155,8 +157,9 @@ export function moveItem(list, i, dir) {
 }
 
 /** Korte samenvatting van sets, bv. "3x8 @ 65kg" of "1000m · 3:45". */
-export function summarizeSets(type, sets) {
-  if (!sets?.length) return '';
+export function summarizeSets(type, allSets) {
+  const sets = (allSets || []).filter((s) => !s.warmup);
+  if (!sets.length) return '';
   if (type === 'strength') {
     const first = sets[0];
     const same = sets.every((s) => s.weight === first.weight && s.reps === first.reps);
@@ -204,4 +207,111 @@ export function downloadJSON(data, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Geschatte 1RM (Epley). */
+export function e1rm(weight, reps) {
+  if (!weight || !reps || weight <= 0 || reps <= 0) return 0;
+  return reps === 1 ? weight : weight * (1 + reps / 30);
+}
+
+/** Beste prestaties per oefening uit de geschiedenis (voor PR-detectie). */
+export function buildBestIndex(history) {
+  const idx = new Map();
+  for (const w of history) {
+    for (const e of w.exercises) {
+      const cur = idx.get(e.exerciseId) || { e1rm: 0, times: {} };
+      for (const s of e.sets) {
+        if (s.warmup) continue;
+        cur.e1rm = Math.max(cur.e1rm, e1rm(s.weight, s.reps));
+        if (s.distance && s.time) {
+          const key = String(s.distance);
+          if (!cur.times[key] || s.time < cur.times[key]) cur.times[key] = s.time;
+        }
+      }
+      idx.set(e.exerciseId, cur);
+    }
+  }
+  return idx;
+}
+
+/** Is deze (genormaliseerde) set een PR t.o.v. eerdere beste prestaties? */
+export function isPR(type, set, best) {
+  if (!best || set.warmup) return false;
+  if (type === 'strength') {
+    const v = e1rm(set.weight, set.reps);
+    return best.e1rm > 0 && v > best.e1rm + 0.01;
+  }
+  if (set.distance && set.time) {
+    const prev = best.times[String(set.distance)];
+    return !!prev && set.time < prev;
+  }
+  return false;
+}
+
+/** Volume per week (maandag-start) voor de laatste n weken. */
+export function weeklyVolume(history, weeks = 8) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const buckets = Array.from({ length: weeks }, (_, i) => {
+    const from = new Date(start);
+    from.setDate(from.getDate() - 7 * (weeks - 1 - i));
+    return { from: from.getTime(), volume: 0, count: 0 };
+  });
+  for (const w of history) {
+    for (let i = buckets.length - 1; i >= 0; i--) {
+      if (w.startedAt >= buckets[i].from) {
+        if (i === buckets.length - 1 || w.startedAt < buckets[i + 1].from) {
+          buckets[i].volume += w.volume || 0;
+          buckets[i].count += 1;
+        }
+        break;
+      }
+    }
+  }
+  return buckets;
+}
+
+/** Progressie per oefening: één punt per training (oudste eerst). */
+export function exerciseProgress(history) {
+  const map = new Map();
+  for (let i = history.length - 1; i >= 0; i--) {
+    const w = history[i];
+    for (const e of w.exercises) {
+      const work = e.sets.filter((s) => !s.warmup);
+      if (!work.length) continue;
+      let value = null;
+      let label = '';
+      if (e.type === 'strength') {
+        const best = work.reduce((a, s) => (e1rm(s.weight, s.reps) > e1rm(a.weight, a.reps) ? s : a), work[0]);
+        value = e1rm(best.weight, best.reps);
+        label = best.weight !== null ? `${fmtNum(best.weight)} kg × ${fmtNum(best.reps ?? 0)}` : `${fmtNum(best.reps ?? 0)} reps`;
+        if (!value) {
+          value = Math.max(...work.map((s) => s.reps || 0));
+          label = `${fmtNum(value)} reps`;
+        }
+      } else {
+        const timed = work.filter((s) => s.time);
+        if (timed.length) {
+          const best = timed.reduce((a, s) => (s.time < a.time ? s : a), timed[0]);
+          value = best.time;
+          label = [best.distance && `${fmtNum(best.distance)} m`, formatTime(best.time)].filter(Boolean).join(' in ');
+        } else {
+          value = Math.max(...work.map((s) => s.reps || s.distance || 0));
+          label = fmtNum(value);
+        }
+      }
+      if (!map.has(e.exerciseId)) map.set(e.exerciseId, { exerciseId: e.exerciseId, name: e.name, type: e.type, lowerIsBetter: e.type !== 'strength' && work.some((s) => s.time), points: [] });
+      map.get(e.exerciseId).points.push({ date: w.startedAt, value, label });
+    }
+  }
+  return [...map.values()].sort((a, b) => b.points[b.points.length - 1].date - a.points[a.points.length - 1].date);
+}
+
+export function daysAgo(ts) {
+  const d = Math.floor((Date.now() - ts) / 86400000);
+  if (d <= 0) return 'vandaag';
+  if (d === 1) return 'gisteren';
+  return `${d} dagen geleden`;
 }

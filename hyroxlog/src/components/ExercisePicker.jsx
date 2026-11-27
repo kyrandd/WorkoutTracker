@@ -50,7 +50,7 @@ export default function ExercisePicker({ open, onClose, exercises, onPick, onCre
               Toevoegen{selected.length ? ` (${selected.length})` : ''}
             </Button>
             {selected.length >= 2 && (
-              <Button className="flex-1 !bg-sky-500/20 !text-sky-200" onClick={() => confirm(true)}>
+              <Button className="flex-1 !bg-sky-400/15 !text-sky-200 !ring-sky-400/30" onClick={() => confirm(true)}>
                 <Icon name="link" className="w-4 h-4" /> Als superset
               </Button>
             )}
@@ -77,7 +77,7 @@ export default function ExercisePicker({ open, onClose, exercises, onPick, onCre
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Zoek oefening…"
-              className="w-full h-12 pl-10 pr-3 rounded-xl bg-zinc-900 border border-zinc-800 outline-none focus:border-accent"
+              className="w-full h-12 pl-10 pr-3 rounded-2xl bg-white/5 ring-1 ring-white/10 outline-none focus:ring-accent"
             />
           </div>
           <div className="flex gap-2 overflow-x-auto no-scrollbar py-3 -mx-4 px-4">
@@ -86,7 +86,7 @@ export default function ExercisePicker({ open, onClose, exercises, onPick, onCre
                 key={f}
                 type="button"
                 onClick={() => setFilter(f)}
-                className={`shrink-0 px-3 h-9 rounded-full text-sm ${filter === f ? 'bg-accent text-zinc-950 font-semibold' : 'bg-zinc-900 text-zinc-300'}`}
+                className={`press shrink-0 px-3.5 h-9 rounded-full text-sm font-medium ${filter === f ? 'bg-accent text-zinc-950 font-semibold' : 'bg-white/5 text-zinc-300'}`}
               >
                 {f}
               </button>
@@ -95,11 +95,11 @@ export default function ExercisePicker({ open, onClose, exercises, onPick, onCre
           <button
             type="button"
             onClick={() => setCreating(true)}
-            className="w-full flex items-center gap-3 px-3 h-14 rounded-xl border border-dashed border-zinc-700 text-zinc-300 mb-2"
+            className="press w-full flex items-center gap-3 px-4 h-14 rounded-2xl border border-dashed border-white/15 text-zinc-300 mb-2"
           >
             <Icon name="plus" /> Eigen oefening toevoegen{query ? `: “${query}”` : ''}
           </button>
-          <ul className="divide-y divide-zinc-900">
+          <ul className="divide-y divide-white/[0.04]">
             {list.map((e) => {
               const idx = selected.indexOf(e.id);
               const on = idx !== -1;
@@ -107,8 +107,8 @@ export default function ExercisePicker({ open, onClose, exercises, onPick, onCre
                 <li key={e.id}>
                   <button type="button" onClick={() => toggle(e.id)} className="w-full flex items-center gap-3 py-3 text-left">
                     <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 ${
-                        on ? 'bg-accent text-zinc-950' : 'border border-zinc-700'
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 transition ${
+                        on ? 'bg-accent text-zinc-950 anim-pop' : 'ring-1 ring-inset ring-white/15'
                       }`}
                     >
                       {on ? idx + 1 : ''}
@@ -155,7 +155,7 @@ function CreateExercise({ initialName, onSave, onCancel }) {
     <div className="space-y-5">
       <label className="block">
         <span className="text-sm text-zinc-400">Naam</span>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full h-12 px-3 rounded-xl bg-zinc-900 border border-zinc-800 outline-none focus:border-accent" />
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full h-12 px-4 rounded-2xl bg-white/5 ring-1 ring-white/10 outline-none focus:ring-accent" />
       </label>
       <div>
         <span className="text-sm text-zinc-400">Type</span>

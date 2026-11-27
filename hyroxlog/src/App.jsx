@@ -10,6 +10,8 @@ import { load, save, clearAll, requestPersistence } from './lib/storage';
 import { BUILTIN_EXERCISES, defaultMetrics, makeExampleTemplate } from './lib/exercises';
 import { downloadJSON, entriesVolume, newSet, normalizeSet, uid } from './lib/utils';
 import { beep } from './lib/sound';
+import { DialogHost, ToastHost } from './components/ui';
+import { confirmDialog, promptDialog, toast } from './lib/dialog';
 
 const DEFAULT_SETTINGS = { restDefault: 90, autoRest: true, sound: true, wakeLock: true };
 const EXPORT_VERSION = 1;
@@ -69,8 +71,8 @@ export default function App() {
     });
 
   // ---------- Workouts ----------
-  const beginWorkout = (name, entries, templateId = null) => {
-    if (active && !window.confirm('Er loopt al een workout. Wil je die vervangen? De huidige wordt niet opgeslagen.')) return;
+  const beginWorkout = async (name, entries, templateId = null) => {
+    if (active && !(await confirmDialog({ title: 'Er loopt al een workout', message: 'Wil je die vervangen? De huidige workout wordt niet opgeslagen.', confirmLabel: 'Vervangen', danger: true }))) return;
     setActive({ id: uid(), name, templateId, startedAt: Date.now(), entries });
     setRest(null);
     setTab('train');
@@ -93,19 +95,7 @@ export default function App() {
 
   const updateActive = (fn) => setActive((w) => (w ? fn(w) : w));
 
-  const finishWorkout = () => {
-    const done = active.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
-    const open = active.entries.reduce((n, e) => n + e.sets.filter((s) => !s.done && (s.weight || s.reps || s.distance || s.time)).length, 0);
-    if (!done) {
-      if (window.confirm('Je hebt nog geen sets afgevinkt. Workout verwijderen zonder op te slaan?')) {
-        setActive(null);
-        setRest(null);
-      }
-      return;
-    }
-    const warn = open ? `\n\nLet op: ${open} ingevulde set(s) zijn niet afgevinkt en worden niet opgeslagen.` : '';
-    if (!window.confirm(`Workout voltooien en opslaan?${warn}`)) return;
-
+  const saveWorkout = () => {
     const endedAt = Date.now();
     const record = {
       id: active.id,
@@ -133,13 +123,12 @@ export default function App() {
     setActive(null);
     setRest(null);
     setTab('history');
+    toast('Workout opgeslagen 💪', 'success');
   };
 
-  const cancelWorkout = () => {
-    if (window.confirm('Workout annuleren? Alle ingevulde sets van deze sessie gaan verloren.')) {
-      setActive(null);
-      setRest(null);
-    }
+  const discardWorkout = () => {
+    setActive(null);
+    setRest(null);
   };
 
   // ---------- Schema's ----------
@@ -148,9 +137,10 @@ export default function App() {
 
   const itemsFromHistory = (w) => w.exercises.map((e) => ({ id: uid(), exerciseId: e.exerciseId, sets: e.sets.length, groupId: e.groupId, metrics: e.metrics }));
 
-  const saveHistoryAsTemplate = (w) => {
-    const name = window.prompt('Naam van het nieuwe schema', w.name);
+  const saveHistoryAsTemplate = async (w) => {
+    const name = await promptDialog({ title: 'Naam van het nieuwe schema', defaultValue: w.name, confirmLabel: 'Opslaan' });
     if (name === null) return;
+    toast('Schema aangemaakt', 'success');
     saveTemplate({ id: uid(), name: name.trim() || w.name, createdAt: Date.now(), items: itemsFromHistory(w) });
     setTab('templates');
   };
@@ -174,12 +164,17 @@ export default function App() {
     downloadJSON(data, filename);
   };
 
-  const importData = (data) => {
+  const importData = async (data) => {
     if (!data || typeof data !== 'object' || !Array.isArray(data.history) || !Array.isArray(data.templates)) {
       throw new Error('dit is geen geldig HyroxLog-back-upbestand.');
     }
-    const msg = `Back-up importeren met ${data.history.length} trainingen en ${data.templates.length} schema's?\n\nDit VERVANGT je huidige data op dit toestel.`;
-    if (!window.confirm(msg)) return null;
+    const ok = await confirmDialog({
+      title: 'Back-up importeren?',
+      message: `${data.history.length} trainingen en ${data.templates.length} schema's.\n\nDit vervangt je huidige data op dit toestel.`,
+      confirmLabel: 'Importeren',
+      danger: true,
+    });
+    if (!ok) return null;
     setCustomExercises(Array.isArray(data.customExercises) ? data.customExercises : []);
     setTemplates(data.templates);
     setHistory([...data.history].sort((a, b) => b.startedAt - a.startedAt));
@@ -187,9 +182,9 @@ export default function App() {
     return `Import geslaagd: ${data.history.length} trainingen en ${data.templates.length} schema's.`;
   };
 
-  const resetAll = () => {
-    if (!window.confirm('Weet je het zeker? Alle trainingen, schema\'s en instellingen worden gewist.')) return;
-    if (!window.confirm('Laatste bevestiging: dit kan niet ongedaan worden gemaakt. Maak eerst een export als je twijfelt.')) return;
+  const resetAll = async () => {
+    if (!(await confirmDialog({ title: 'Alle data wissen?', message: "Alle trainingen, schema's en instellingen worden gewist.", confirmLabel: 'Doorgaan', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Laatste bevestiging', message: 'Dit kan niet ongedaan worden gemaakt. Maak eerst een export als je twijfelt.', confirmLabel: 'Alles wissen', danger: true }))) return;
     clearAll();
     save('seeded', true);
     setCustomExercises([]);
@@ -204,7 +199,8 @@ export default function App() {
   const showTimer = !!active || !!rest || flash;
 
   return (
-    <div className="min-h-screen" style={{ paddingBottom: showTimer ? 'calc(10rem + env(safe-area-inset-bottom))' : 'calc(5.5rem + env(safe-area-inset-bottom))' }}>
+    <div className="min-h-screen" style={{ paddingBottom: showTimer ? 'calc(11rem + env(safe-area-inset-bottom))' : 'calc(5.5rem + env(safe-area-inset-bottom))' }}>
+      <div key={tab + (active ? '-active' : '')} className="anim-fade">
       {tab === 'train' &&
         (active ? (
           <WorkoutView
@@ -214,13 +210,13 @@ export default function App() {
             history={history}
             settings={cfg}
             onUpdate={updateActive}
-            onFinish={finishWorkout}
-            onCancel={cancelWorkout}
+            onSave={saveWorkout}
+            onDiscard={discardWorkout}
             onStartRest={startRest}
             onCreateExercise={addCustomExercise}
           />
         ) : (
-          <StartView templates={templates} history={history} onStartEmpty={startEmpty} onStartTemplate={startTemplate} onGoTemplates={() => setTab('templates')} />
+          <StartView templates={templates} history={history} exerciseMap={exerciseMap} onStartEmpty={startEmpty} onStartTemplate={startTemplate} onGoTemplates={() => setTab('templates')} />
         ))}
       {tab === 'templates' && (
         <TemplatesView
@@ -254,8 +250,12 @@ export default function App() {
         />
       )}
 
+      </div>
+
       {showTimer && <RestTimer rest={rest} flash={flash} onStart={startRest} onAdjust={adjustRest} onStop={() => setRest(null)} />}
       <TabBar tab={tab} onChange={setTab} activeWorkout={!!active} />
+      <DialogHost />
+      <ToastHost />
     </div>
   );
 }
